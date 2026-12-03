@@ -106,6 +106,26 @@ css = """
         border-bottom: 1px solid rgba(0,230,118,0.15);
     }
     [data-testid="stToolbar"] { visibility: hidden; }
+    [data-testid="stExpandSidebarButton"],
+    [data-testid="collapsedControl"] {
+        visibility: visible !important;
+        pointer-events: auto !important;
+        color: #69f0ae !important;
+        background: rgba(0, 230, 118, 0.08) !important;
+        border: 1px solid rgba(0, 230, 118, 0.28) !important;
+        border-radius: 8px !important;
+    }
+    [data-testid="stExpandSidebarButton"]:hover,
+    [data-testid="collapsedControl"]:hover {
+        background: rgba(0, 230, 118, 0.18) !important;
+        border-color: rgba(0, 230, 118, 0.55) !important;
+        box-shadow: 0 0 12px rgba(0, 230, 118, 0.25);
+    }
+    [data-testid="stExpandSidebarButton"] *,
+    [data-testid="collapsedControl"] * {
+        visibility: visible !important;
+        color: #69f0ae !important;
+    }
 
     .main .block-container {
         padding-top: 1.8rem;
@@ -371,8 +391,15 @@ css = """
         background: linear-gradient(180deg, #060e06 0%, #080f08 100%) !important;
         border-right: 1px solid rgba(0,230,118,0.20) !important;
         box-shadow: 4px 0 24px rgba(0,230,118,0.08);
+    }
+    section[data-testid="stSidebar"][aria-expanded="true"] {
         min-width: 272px;
         max-width: 272px;
+    }
+    section[data-testid="stSidebar"][aria-expanded="false"] {
+        min-width: 0 !important;
+        max-width: 0 !important;
+        border-right: none !important;
     }
     section[data-testid="stSidebar"] .block-container {
         padding: 0 0.85rem 1.5rem;

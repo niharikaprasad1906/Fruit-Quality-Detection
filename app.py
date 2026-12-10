@@ -34,6 +34,11 @@ from app_modules.feature_extraction import (
     FEATURE_METADATA,
 )
 from app_modules.prediction import predict_fruit_quality
+from app_modules.resnet_model import (
+    RESNET_MODEL_PATH,
+    load_resnet_model,
+    predict_resnet_quality,
+)
 from app_modules.database import (
     save_prediction,
     get_all_predictions,
@@ -708,10 +713,10 @@ with st.sidebar:
     <div class="sb-engine-row">
         <div class="sb-engine-dot"></div>
         <div class="sb-engine-info">
-            <div class="sb-engine-name">Random Forest</div>
-            <div class="sb-engine-sublabel">Quality classifier</div>
+            <div class="sb-engine-name">Random Forest / ResNet-18</div>
+            <div class="sb-engine-sublabel">Image and feature classifiers</div>
         </div>
-        <span class="sb-engine-badge">300 trees</span>
+        <span class="sb-engine-badge">RF / ResNet-18</span>
     </div>
     """, unsafe_allow_html=True)
 
@@ -765,7 +770,7 @@ if selected_page == "🏠 Home / Dashboard":
                 <h1 class="hero-title">Fruit Quality Grading System</h1>
                 <p class="hero-subtitle">
                     AI-powered fruit freshness analysis using U²-Net deep segmentation,
-                    HSV colour metrics, GLCM surface texture extraction, and Random Forest classification.
+                    with feature-based Random Forest and optional ResNet-18 image classification.
                 </p>
             </div>
             <div class="hero-image-wrap">
@@ -847,7 +852,7 @@ if selected_page == "🏠 Home / Dashboard":
         <div class="step-pill">
             <div class="step-num">4</div>
             <div class="step-title">Quality Prediction</div>
-            <div class="step-desc">Trained Random Forest classifier predicts fruit type and Fresh/Rotten status with confidence score.</div>
+            <div class="step-desc">The selected Random Forest or ResNet-18 model predicts fruit type and Fresh/Rotten status.</div>
         </div>
         """, unsafe_allow_html=True)
 
@@ -894,12 +899,26 @@ if selected_page == "🏠 Home / Dashboard":
 # ==================================================
 elif selected_page == "🔍 Fruit Quality Analysis":
     st.markdown("## 🔍 Fruit Quality Analysis")
-    st.markdown("Upload a fruit image to segment the foreground, extract HSV and GLCM features, and determine freshness.")
+    st.markdown("Upload a fruit image to analyze freshness with the available image or feature-based model.")
 
     col_up1, col_up2 = st.columns([1, 1])
 
     with col_up1:
         st.markdown("#### 1. Select or Upload Image")
+        if RESNET_MODEL_PATH.is_file():
+            model_choice = st.radio(
+                "Prediction model",
+                ["ResNet-18", "Random Forest"],
+                horizontal=True,
+                help="ResNet-18 analyzes image pixels; Random Forest uses extracted HSV and texture features.",
+            )
+        else:
+            model_choice = "Random Forest"
+            st.info(
+                "ResNet-18 is not trained yet. Install `requirements-resnet.txt` and run "
+                "`py models/train_resnet.py` to enable it here."
+            )
+
         sample_list = get_sample_dataset_images()
         source_options = ["📤 Upload My Own Image"]
         if sample_list:
@@ -956,24 +975,30 @@ elif selected_page == "🔍 Fruit Quality Analysis":
         st.markdown("#### 2. Analysis & Grading Output")
 
         if selected_image_pil is not None and ('analyze_clicked' in locals() and analyze_clicked):
-            with st.spinner("Processing image through U²-Net segmentation and feature pipeline..."):
+            with st.spinner(f"Processing image with {model_choice}..."):
                 start_time = time.time()
                 try:
-                    # 1. Load model and U2-Net session
-                    model = load_trained_model()
+                    # 1. Segment the image for the dashboard's visual and feature analysis.
                     session = get_u2net_session()
-
-                    # 2. Segment image
                     seg_data = segment_fruit_image(selected_image_pil, session=session)
 
-                    # 3. Extract 7 features
+                    # The handcrafted features remain available for the dashboard and RF model.
                     feat_dict, feat_df = extract_features_from_segmented(
                         seg_data["rgb_image"],
                         seg_data["mask"]
                     )
 
-                    # 4. Predict fruit and quality
-                    pred_res = predict_fruit_quality(model, feat_df)
+                    if model_choice == "ResNet-18":
+                        model, preprocessing, class_names = load_resnet_model()
+                        pred_res = predict_resnet_quality(
+                            selected_image_pil,
+                            model,
+                            preprocessing,
+                            class_names,
+                        )
+                    else:
+                        model = load_trained_model()
+                        pred_res = predict_fruit_quality(model, feat_df)
 
                     elapsed = round(time.time() - start_time, 2)
 
@@ -995,6 +1020,7 @@ elif selected_page == "🔍 Fruit Quality Analysis":
                     st.session_state.feature_dict = feat_dict
                     st.session_state.feature_df = feat_df
                     st.session_state.prediction_result = pred_res
+                    st.session_state.analysis_model = model_choice
 
                     st.success(f"Analysis completed in {elapsed}s!")
 
@@ -1048,7 +1074,10 @@ elif selected_page == "🔍 Fruit Quality Analysis":
 
             # Streamlit native progress bar for calibrated score display
             st.progress(float(res["probability_score"]))
-            st.caption("ℹ️ Probability score reflects Random Forest ensemble tree agreement.")
+            if st.session_state.get("analysis_model") == "ResNet-18":
+                st.caption("ℹ️ Probability score is the ResNet-18 softmax score for the predicted class.")
+            else:
+                st.caption("ℹ️ Probability score reflects Random Forest ensemble tree agreement.")
 
             # Top Classes Distribution
             st.markdown("##### 🏆 Top Prediction Candidates")
@@ -1136,7 +1165,10 @@ elif selected_page == "🖼️ Image Segmentation":
 # ==================================================
 elif selected_page == "📊 Feature Analysis":
     st.markdown("## 📊 Feature Extraction & Numerical Analysis")
-    st.markdown("Detailed breakdown of the exact 7 HSV colour and GLCM texture values supplied to the classifier.")
+    if st.session_state.get("analysis_model") == "ResNet-18":
+        st.markdown("Detailed breakdown of the HSV and GLCM features computed for inspection; ResNet-18 predicts directly from image pixels.")
+    else:
+        st.markdown("Detailed breakdown of the exact 7 HSV colour and GLCM texture values supplied to the Random Forest classifier.")
 
     if not st.session_state.analysis_complete or st.session_state.feature_dict is None:
         st.warning("⚠️ No active image analysis found. Please run an analysis on the **🔍 Fruit Quality Analysis** page first.")
@@ -1283,6 +1315,21 @@ elif selected_page == "ℹ️ Model Information":
             </table>
         </div>
         """, unsafe_allow_html=True)
+
+    resnet_report_path = PROJECT_ROOT / "models" / "resnet18_classification_report.csv"
+    if RESNET_MODEL_PATH.is_file() and resnet_report_path.is_file():
+        resnet_report = pd.read_csv(resnet_report_path, index_col=0)
+        resnet_accuracy = float(resnet_report.loc["accuracy", "f1-score"]) * 100
+        resnet_macro_f1 = float(resnet_report.loc["macro avg", "f1-score"]) * 100
+        st.markdown("### 🧠 ResNet-18 Test Results")
+        resnet_accuracy_col, resnet_f1_col, resnet_split_col = st.columns(3)
+        resnet_accuracy_col.metric("Test accuracy", f"{resnet_accuracy:.2f}%")
+        resnet_f1_col.metric("Macro F1", f"{resnet_macro_f1:.2f}%")
+        resnet_split_col.metric("Held-out test images", "640")
+        st.caption(
+            "ImageNet-pretrained ResNet-18 with a trained classification head. "
+            "Metrics are from the separate original-image test pipeline."
+        )
 
     st.markdown("<br>", unsafe_allow_html=True)
 

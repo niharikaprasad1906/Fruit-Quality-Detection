@@ -13,3 +13,7 @@ onnxruntime==1.32.0
 # Streamlit application and evaluation utilities
 streamlit==1.57.0
 matplotlib==3.10.9
+
+# ResNet-18 inference
+torch==2.6.0
+torchvision==0.21.0

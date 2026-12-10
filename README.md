@@ -1,6 +1,6 @@
 # Fruit Quality Grading System Using Image Processing and Machine Learning
 
-An end-to-end computer vision and machine learning web application that automates fruit quality inspection and freshness grading. The system combines deep salient object segmentation (**U²-Net** via `rembg`), colour and texture feature extraction (**HSV colour spaces** and **Gray-Level Co-occurrence Matrix (GLCM)**), and an ensemble **Random Forest Classifier** to accurately grade fruits as either **Fresh** or **Rotten**.
+An end-to-end computer vision and machine learning web application that automates fruit quality inspection and freshness grading. The app combines deep salient object segmentation (**U²-Net** via `rembg`), a feature-based **Random Forest** classifier, and optional **ResNet-18** transfer learning for image-based grading across 16 fruit-and-quality classes.
 
 Developed for academic demonstration with a modern, responsive agricultural-technology dashboard built using **Streamlit**.
 
@@ -33,15 +33,15 @@ Inspecting fruit freshness manually in wholesale and retail agriculture is labor
                                                              │
                                                              ▼
 ┌─────────────────┐       ┌─────────────────┐       ┌─────────────────┐
-│ Final Prediction│ ◄───  │  Random Forest  │ ◄───  │ 7 Numerical     │
-│ (Fresh/Rotten)  │       │  (300 Trees)    │       │ Features        │
+│ Final Prediction│ ◄───  │ Random Forest or│ ◄───  │ Fruit Image or │
+│ (16 Classes)    │       │ ResNet-18       │       │ 7 Features     │
 └─────────────────┘       └─────────────────┘       └─────────────────┘
 ```
 
 1. **Input Acquisition:** Receives high-resolution fruit photos from standard cameras or smartphones.
 2. **U²-Net Segmentation:** Strips background clutter, tables, plates, and ambient cast shadows using a deep salient object detection neural network.
-3. **Feature Extraction:** Measures 3 HSV colour metrics and 4 horizontal adjacent GLCM texture metrics.
-4. **Ensemble Classification:** Evaluates features using a trained 300-tree Random Forest classifier.
+3. **Feature Extraction:** Measures 3 HSV colour metrics and 4 horizontal adjacent GLCM texture metrics for the Random Forest path.
+4. **Classification:** Uses either a trained 300-tree Random Forest on extracted features or an optional ResNet-18 model that learns directly from uploaded images.
 5. **Interactive Dashboard:** Visualizes results, model probabilities, segmentation masks, feature statistics, and historical audit logs.
 
 ---
@@ -49,6 +49,7 @@ Inspecting fruit freshness manually in wholesale and retail agriculture is labor
 ## ✨ Key Features
 
 - **Multi-Class Multi-Fruit Support:** Identifies 8 different fruit species and predicts binary quality (Fresh vs. Rotten) across 16 total output classes.
+- **Optional ResNet-18:** Uses an ImageNet-pretrained ResNet-18 image feature extractor with a trained 16-class prediction head.
 - **Robust Background Removal:** Employs U²-Net neural network with automated fallback alpha thresholds (128 → 32 → 0) to ensure foreground fruit surface isolation.
 - **Scientifically Formulated Features:** Extracts exact colour distribution metrics (Hue, Saturation, Value) and GLCM spatial texture metrics (Contrast, Homogeneity, Energy, Correlation).
 - **Interactive Multi-Page Streamlit Dashboard:**
@@ -77,13 +78,13 @@ The system is trained and evaluated on 8 common commercial fruit varieties:
 | **Strawberry** | Fresh, Rotten | 2 |
 | **Total** | **2 Quality States** | **16 Prediction Classes** |
 
-The training dataset comprises 3,200 segmented image records (200 images per target class), split 80% for training (2,560 images) and 20% for testing (640 images) using stratified sampling.
+The dataset contains 3,200 original images (200 per target class). The existing Random Forest benchmark uses segmented-image features and a stratified 80/20 split; the optional ResNet-18 trains directly on the original images.
 
 ---
 
 ## 🔬 Feature Engineering
 
-The model takes **exactly seven input features** in the following designated order:
+The Random Forest model takes **exactly seven input features** in the following designated order:
 
 1. **`mean_hue`** *(HSV)*: Dominant skin pigmentation. Differentiates fruit species (e.g., green guava vs. red strawberry) and ripening/oxidation browning.
 2. **`mean_saturation`** *(HSV)*: Color vividness. Fresh produce exhibits vibrant, saturated skin, whereas aging fruit appears pale or greyish.
@@ -112,6 +113,17 @@ The serialized Random Forest model (`models/best_fruit_quality_model.pkl`) was t
 
 > **Note on Evaluation:** These figures reflect controlled offline test set benchmarks. Real-world performance will naturally vary depending on camera resolution, lighting uniformity, and foreign occlusions.
 
+### Optional ResNet-18
+
+ResNet-18 is trained directly from the 16 folders in `Original Image/` and does not use the seven handcrafted features for its prediction. It freezes the pretrained image feature extractor and trains a small classification head, which is much faster on CPU than full-network fine-tuning. Install the optional dependencies and train it from the project root:
+
+```powershell
+py -m pip install -r requirements-resnet.txt
+py models/train_resnet.py
+```
+
+The script uses ImageNet pretrained weights, a reproducible stratified train/validation/test split, selects the best epoch using validation loss, and reports final metrics on the held-out 640-image test split. In the current run, ResNet-18 scored **92.03% test accuracy** and **91.95% macro F1**. The first run downloads pretrained weights. Training runs on CUDA when available and otherwise on CPU. It writes `models/best_resnet18_model.pth` and `models/resnet18_classification_report.csv`. Once the checkpoint exists, the analysis page offers ResNet-18 and Random Forest, with ResNet-18 selected by default. Keep the report separate from the existing Random Forest benchmark: their input pipelines differ, so compare metrics as experimental results rather than assuming equivalent preprocessing.
+
 ---
 
 ## 📁 Project Directory Structure
@@ -132,11 +144,14 @@ Fruit-Quality-Grading/
 │   ├── image_processing.py            # U²-Net background removal and mask extraction
 │   ├── feature_extraction.py          # Exact HSV & GLCM feature calculations
 │   ├── prediction.py                  # Random Forest inference & probability scoring
+│   ├── resnet_model.py                # Optional ResNet-18 loading and image inference
 │   └── database.py                    # SQLite operations & query functions
 │
 ├── models/
 │   ├── best_fruit_quality_model.pkl   # Preserved trained Random Forest model
+│   ├── train_resnet.py                # Optional ResNet-18 training and evaluation
 │   └── evaluate_best_model.py         # Evaluation and validation script
+├── requirements-resnet.txt            # Optional PyTorch and torchvision dependencies
 │
 ├── preprocessing/
 │   ├── extract_features.py            # Original dataset feature extraction pipeline
@@ -193,7 +208,8 @@ The application will launch automatically in your default browser at:
 ## ☁️ Deploying from GitHub with Streamlit Community Cloud
 
 1. Push the application files to GitHub, including `app.py`, `app_modules/`,
-   `models/best_fruit_quality_model.pkl`, `requirements.txt`, and
+   `models/best_fruit_quality_model.pkl`, `models/best_resnet18_model.pth`,
+   `requirements.txt`, and
    `.streamlit/config.toml`. The hero image under `assets/` is optional.
 2. In [Streamlit Community Cloud](https://share.streamlit.io/), create an app
    from the repository and select the branch and `app.py` as the main file.
@@ -208,6 +224,11 @@ Streamlit Community Cloud; it may be lost when the app restarts or redeploys.
 
 The `Original Image/` dataset is excluded by `.gitignore` to avoid uploading
 thousands of sample photos. The app supports uploaded images without it.
+The root `requirements.txt` includes the ResNet-18 inference dependencies.
+Keep the trained `models/best_resnet18_model.pth` checkpoint in the repository
+to enable the ResNet option after deployment. The optional
+`requirements-resnet.txt` is for installing the training dependencies locally.
+ResNet increases the deployment's dependency and memory requirements.
 
 ---
 

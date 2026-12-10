@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 import numpy as np
+import cv2
 from PIL import Image
 
 try:
@@ -112,3 +113,96 @@ def predict_resnet_quality(
         "all_probabilities": all_probabilities,
         "top_classes": all_probabilities[:3],
     }
+
+
+def create_rotten_attention_overlay(
+    image: Image.Image,
+    model: Any,
+    preprocessing: Any,
+    class_index: int,
+) -> Image.Image:
+    """Draw a dotted Grad-CAM attention contour for a ResNet class prediction."""
+    torch, _, transforms = _torch_components()
+    activations = {}
+    gradients = {}
+
+    def capture_activation(_module, _inputs, output):
+        activations["value"] = output
+        output.register_hook(lambda gradient: gradients.__setitem__("value", gradient))
+
+    input_tensor = preprocessing(image.convert("RGB")).unsqueeze(0)
+    hook = model.layer4.register_forward_hook(capture_activation)
+    try:
+        model.zero_grad(set_to_none=True)
+        logits = model(input_tensor)
+        if not 0 <= class_index < logits.shape[1]:
+            raise IndexError(f"Class index {class_index} is out of range.")
+        logits[0, class_index].backward()
+    finally:
+        hook.remove()
+
+    if "value" not in activations or "value" not in gradients:
+        raise RuntimeError("ResNet attention activations or gradients were not captured.")
+
+    feature_maps = activations["value"]
+    channel_weights = gradients["value"].mean(dim=(2, 3), keepdim=True)
+    heatmap = torch.relu((channel_weights * feature_maps).sum(dim=1, keepdim=True))
+    heatmap = torch.nn.functional.interpolate(
+        heatmap,
+        size=(IMAGE_SIZE, IMAGE_SIZE),
+        mode="bilinear",
+        align_corners=False,
+    )[0, 0]
+    heatmap = heatmap.detach().cpu().numpy()
+    maximum = float(heatmap.max())
+    if maximum <= 0:
+        raise ValueError("ResNet did not produce a distinct attention region for this image.")
+    heatmap /= maximum
+
+    crop_mask = (heatmap >= max(float(np.percentile(heatmap, 70)), 0.45)).astype(np.uint8)
+    contours, _ = cv2.findContours(
+        crop_mask,
+        cv2.RETR_EXTERNAL,
+        cv2.CHAIN_APPROX_NONE,
+    )
+    if not contours:
+        raise ValueError("No distinct attention contour was found for this image.")
+
+    crop_image = transforms.CenterCrop(IMAGE_SIZE)(
+        transforms.Resize(256)(image.convert("RGB"))
+    )
+    crop_array = np.array(crop_image)
+    active_pixels = crop_mask.astype(bool)
+    highlight_color = np.array([255, 70, 50], dtype=np.float32)
+    crop_array[active_pixels] = (
+        crop_array[active_pixels].astype(np.float32) * 0.55
+        + highlight_color * 0.45
+    ).astype(np.uint8)
+
+    for contour in contours:
+        points = contour.reshape(-1, 2)
+        for point_index in range(0, len(points), 7):
+            x, y = points[point_index]
+            cv2.circle(crop_array, (int(x), int(y)), 2, (0, 255, 255), -1)
+
+    original = image.convert("RGB")
+    resized_width, resized_height = transforms.Resize(256)(original).size
+    crop_left = (resized_width - IMAGE_SIZE) // 2
+    crop_top = (resized_height - IMAGE_SIZE) // 2
+    left = max(0, round(crop_left * original.width / resized_width))
+    top = max(0, round(crop_top * original.height / resized_height))
+    right = min(
+        original.width,
+        round((crop_left + IMAGE_SIZE) * original.width / resized_width),
+    )
+    bottom = min(
+        original.height,
+        round((crop_top + IMAGE_SIZE) * original.height / resized_height),
+    )
+    highlighted_crop = Image.fromarray(crop_array).resize(
+        (right - left, bottom - top),
+        Image.Resampling.LANCZOS,
+    )
+    overlay = original.copy()
+    overlay.paste(highlighted_crop, (left, top))
+    return overlay

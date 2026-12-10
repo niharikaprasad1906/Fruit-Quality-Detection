@@ -36,6 +36,7 @@ from app_modules.feature_extraction import (
 from app_modules.prediction import predict_fruit_quality
 from app_modules.resnet_model import (
     RESNET_MODEL_PATH,
+    create_rotten_attention_overlay,
     load_resnet_model,
     predict_resnet_quality,
 )
@@ -1000,6 +1001,18 @@ elif selected_page == "🔍 Fruit Quality Analysis":
                         model = load_trained_model()
                         pred_res = predict_fruit_quality(model, feat_df)
 
+                    rotten_attention_overlay = None
+                    if model_choice == "ResNet-18" and pred_res["quality"] == "Rotten":
+                        try:
+                            rotten_attention_overlay = create_rotten_attention_overlay(
+                                selected_image_pil,
+                                model,
+                                preprocessing,
+                                pred_res["class_index"],
+                            )
+                        except (RuntimeError, ValueError, IndexError) as err:
+                            st.warning(f"Could not draw the ResNet attention outline: {err}")
+
                     elapsed = round(time.time() - start_time, 2)
 
                     # 5. Save to local SQLite database
@@ -1021,6 +1034,7 @@ elif selected_page == "🔍 Fruit Quality Analysis":
                     st.session_state.feature_df = feat_df
                     st.session_state.prediction_result = pred_res
                     st.session_state.analysis_model = model_choice
+                    st.session_state.rotten_attention_overlay = rotten_attention_overlay
 
                     st.success(f"Analysis completed in {elapsed}s!")
 
@@ -1033,7 +1047,11 @@ elif selected_page == "🔍 Fruit Quality Analysis":
             res = st.session_state.prediction_result
             is_fresh = (res["quality"] == "Fresh")
 
-            image_col1, image_col2 = st.columns(2)
+            rotten_overlay = st.session_state.get("rotten_attention_overlay")
+            if rotten_overlay is not None:
+                image_col1, image_col2, image_col3 = st.columns(3)
+            else:
+                image_col1, image_col2 = st.columns(2)
             with image_col1:
                 render_pil_image(
                     st.session_state.current_image_pil,
@@ -1044,6 +1062,12 @@ elif selected_page == "🔍 Fruit Quality Analysis":
                     st.session_state.segmentation_data["preview_white_bg"],
                     "Segmented fruit"
                 )
+            if rotten_overlay is not None:
+                with image_col3:
+                    render_pil_image(rotten_overlay, "Estimated model focus")
+                    st.caption(
+                        "Dotted outline shows approximate ResNet attention—not a confirmed rot boundary."
+                    )
 
             card_class = "result-card-fresh" if is_fresh else "result-card-rotten"
             badge_class = "quality-badge-fresh" if is_fresh else "quality-badge-rotten"

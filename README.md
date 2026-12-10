@@ -124,6 +124,8 @@ py models/train_resnet.py
 
 The script uses ImageNet pretrained weights, a reproducible stratified train/validation/test split, selects the best epoch using validation loss, and reports final metrics on the held-out 640-image test split. In the current run, ResNet-18 scored **92.03% test accuracy** and **91.95% macro F1**. The first run downloads pretrained weights. Training runs on CUDA when available and otherwise on CPU. It writes `models/best_resnet18_model.pth` and `models/resnet18_classification_report.csv`. Once the checkpoint exists, the analysis page offers ResNet-18 and Random Forest, with ResNet-18 selected by default. Keep the report separate from the existing Random Forest benchmark: their input pipelines differ, so compare metrics as experimental results rather than assuming equivalent preprocessing.
 
+When ResNet-18 predicts **Rotten**, the analysis page also shows a dotted Grad-CAM attention outline. This is an approximate visual explanation of image regions that influenced the prediction, not a pixel-accurate rot detector; the training data contains image-level labels, not marked rot regions. Random Forest does not provide image-region localization.
+
 ---
 
 ## 📁 Project Directory Structure

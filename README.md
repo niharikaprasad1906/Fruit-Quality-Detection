@@ -207,22 +207,26 @@ py -m streamlit run app.py
 The application will launch automatically in your default browser at:
 `http://localhost:8501`
 
-## ☁️ Deploying from GitHub with Streamlit Community Cloud
+## ☁️ Deploying from GitHub with Render
 
 1. Push the application files to GitHub, including `app.py`, `app_modules/`,
    `models/best_fruit_quality_model.pkl`, `models/best_resnet18_model.pth`,
-   `requirements.txt`, and
-   `.streamlit/config.toml`. The hero image under `assets/` is optional.
-2. In [Streamlit Community Cloud](https://share.streamlit.io/), create an app
-   from the repository and select the branch and `app.py` as the main file.
-3. Select Python **3.12** in the app's advanced settings, then deploy.
+   `requirements.txt`, `.streamlit/config.toml`, and `render.yaml`. The hero
+   image under `assets/` is optional.
+2. In [Render](https://render.com), create a new **Web Service** and connect
+   the GitHub repository.
+3. Render detects `render.yaml` and deploys the app using Python 3.12.3.
+   Alternatively, configure the service manually with:
+   - Build command: `pip install --upgrade pip && pip install -r requirements.txt`
+   - Start command: `streamlit run app.py --server.port=$PORT --server.address=0.0.0.0 --server.headless=true`
 
 The pinned dependencies were checked with the included model on Python 3.12.
 The model file is about 66 MiB and must be present in the repository at the
 path above. The first analysis may download U²-Net model weights (~176 MB), so
 the app needs outbound network access and enough memory for CPU inference.
-Prediction history is stored in a local SQLite file and is ephemeral on
-Streamlit Community Cloud; it may be lost when the app restarts or redeploys.
+Prediction history is stored in a local SQLite file and is ephemeral on Render;
+it may be lost when the app restarts or redeploys. Add a persistent disk if
+prediction history must survive restarts.
 
 The `Original Image/` dataset is excluded by `.gitignore` to avoid uploading
 thousands of sample photos. The app supports uploaded images without it.

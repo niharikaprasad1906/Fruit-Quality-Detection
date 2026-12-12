@@ -230,13 +230,13 @@ prediction history must survive restarts.
 
 The `Original Image/` dataset is excluded by `.gitignore` to avoid uploading
 thousands of sample photos. The app supports uploaded images without it.
-The root `requirements.txt` intentionally excludes PyTorch to reduce deployment
-size and memory use. ResNet-18 is optional: install `requirements-resnet.txt`
-and keep the trained `models/best_resnet18_model.pth` checkpoint to enable it.
-ResNet inference uses substantially more memory and is not recommended on
-Render's free instance. The app downsizes input images and releases the U²-Net
-session after segmentation to keep peak memory lower; this may add a few seconds
-to each analysis while the segmentation session is initialized.
+The root `requirements.txt` installs PyTorch and torchvision so the analysis
+page can offer ResNet-18 when its trained
+`models/best_resnet18_model.pth` checkpoint is present. Random Forest remains
+the default because ResNet inference uses substantially more memory and may
+exceed Render's free-instance limit. The app downsizes input images and releases
+the U²-Net session after segmentation to reduce peak memory; this may add a few
+seconds while the segmentation session is initialized.
 
 ---
 

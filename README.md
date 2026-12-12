@@ -234,10 +234,9 @@ The root `requirements.txt` intentionally excludes PyTorch to reduce deployment
 size and memory use. ResNet-18 is optional: install `requirements-resnet.txt`
 and keep the trained `models/best_resnet18_model.pth` checkpoint to enable it.
 ResNet inference uses substantially more memory and is not recommended on
-Render's free instance. The app downsizes input images and keeps the U²-Net
-session and optional ResNet model cached between analyses to avoid reinitializing
-them for every image. This reduces repeat-analysis latency but uses more memory
-while the app is idle; the first analysis still needs to initialize the session.
+Render's free instance. The app downsizes input images and releases the U²-Net
+session after segmentation to keep peak memory lower; this may add a few seconds
+to each analysis while the segmentation session is initialized.
 
 ---
 

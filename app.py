@@ -8,6 +8,7 @@ Streamlit Web Application for Windows.
 from pathlib import Path
 from importlib.util import find_spec
 import base64
+import gc
 import time
 import io
 import html
@@ -27,6 +28,7 @@ from app_modules.model_loader import (
 )
 from app_modules.image_processing import (
     get_u2net_session,
+    clear_u2net_session,
     segment_fruit_image,
     load_image_to_pil,
 )
@@ -989,7 +991,12 @@ elif selected_page == "🔍 Fruit Quality Analysis":
                 try:
                     # 1. Segment the image for the dashboard's visual and feature analysis.
                     session = get_u2net_session()
-                    seg_data = segment_fruit_image(selected_image_pil, session=session)
+                    try:
+                        seg_data = segment_fruit_image(selected_image_pil, session=session)
+                    finally:
+                        del session
+                        clear_u2net_session()
+                        gc.collect()
 
                     # The handcrafted features remain available for the dashboard and RF model.
                     feat_dict, feat_df = extract_features_from_segmented(
@@ -1000,22 +1007,27 @@ elif selected_page == "🔍 Fruit Quality Analysis":
                     rotten_attention_overlay = None
                     if model_choice == "ResNet-18":
                         model, preprocessing, class_names = load_resnet_model()
-                        pred_res = predict_resnet_quality(
-                            selected_image_pil,
-                            model,
-                            preprocessing,
-                            class_names,
-                        )
-                        if pred_res["quality"] == "Rotten":
-                            try:
-                                rotten_attention_overlay = create_rotten_attention_overlay(
-                                    selected_image_pil,
-                                    model,
-                                    preprocessing,
-                                    pred_res["class_index"],
-                                )
-                            except (RuntimeError, ValueError, IndexError) as err:
-                                st.warning(f"Could not draw the ResNet attention outline: {err}")
+                        try:
+                            pred_res = predict_resnet_quality(
+                                selected_image_pil,
+                                model,
+                                preprocessing,
+                                class_names,
+                            )
+                            if pred_res["quality"] == "Rotten":
+                                try:
+                                    rotten_attention_overlay = create_rotten_attention_overlay(
+                                        selected_image_pil,
+                                        model,
+                                        preprocessing,
+                                        pred_res["class_index"],
+                                    )
+                                except (RuntimeError, ValueError, IndexError) as err:
+                                    st.warning(f"Could not draw the ResNet attention outline: {err}")
+                        finally:
+                            load_resnet_model.clear()
+                            del model, preprocessing, class_names
+                            gc.collect()
                     else:
                         model = load_trained_model()
                         pred_res = predict_fruit_quality(model, feat_df)

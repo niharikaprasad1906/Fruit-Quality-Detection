@@ -6,7 +6,9 @@ Streamlit Web Application for Windows.
 """
 
 from pathlib import Path
+from importlib.util import find_spec
 import base64
+import gc
 import time
 import io
 import html
@@ -26,6 +28,7 @@ from app_modules.model_loader import (
 )
 from app_modules.image_processing import (
     get_u2net_session,
+    clear_u2net_session,
     segment_fruit_image,
     load_image_to_pil,
 )
@@ -45,6 +48,12 @@ from app_modules.database import (
     get_all_predictions,
     clear_history,
     get_statistics,
+)
+
+RESNET_AVAILABLE = (
+    RESNET_MODEL_PATH.is_file()
+    and find_spec("torch") is not None
+    and find_spec("torchvision") is not None
 )
 
 # --------------------------------------------------
@@ -906,19 +915,20 @@ elif selected_page == "🔍 Fruit Quality Analysis":
 
     with col_up1:
         st.markdown("#### 1. Select or Upload Image")
-        if RESNET_MODEL_PATH.is_file():
+        if RESNET_AVAILABLE:
             model_choice = st.radio(
                 "Prediction model",
                 ["ResNet-18", "Random Forest"],
+                index=1,
                 horizontal=True,
-                help="ResNet-18 analyzes image pixels; Random Forest uses extracted HSV and texture features.",
+                help="Random Forest is the lower-memory option. ResNet-18 analyzes image pixels and needs more memory.",
             )
         else:
             model_choice = "Random Forest"
-            st.info(
-                "ResNet-18 is not trained yet. Install `requirements-resnet.txt` and run "
-                "`py models/train_resnet.py` to enable it here."
-            )
+            if RESNET_MODEL_PATH.is_file():
+                st.info("ResNet-18 is disabled because its optional PyTorch dependencies are not installed.")
+            else:
+                st.info("ResNet-18 is not trained yet. Install `requirements-resnet.txt` and run `py models/train_resnet.py` to enable it.")
 
         sample_list = get_sample_dataset_images()
         source_options = ["📤 Upload My Own Image"]
@@ -956,7 +966,7 @@ elif selected_page == "🔍 Fruit Quality Analysis":
             )
             chosen_sample = sample_list[chosen_sample_idx]
             try:
-                selected_image_pil = Image.open(chosen_sample["path"]).convert("RGB")
+                selected_image_pil = load_image_to_pil(chosen_sample["path"])
                 selected_filename = chosen_sample["name"]
             except Exception as e:
                 st.error(f"Error loading sample image: {e}")
@@ -981,7 +991,12 @@ elif selected_page == "🔍 Fruit Quality Analysis":
                 try:
                     # 1. Segment the image for the dashboard's visual and feature analysis.
                     session = get_u2net_session()
-                    seg_data = segment_fruit_image(selected_image_pil, session=session)
+                    try:
+                        seg_data = segment_fruit_image(selected_image_pil, session=session)
+                    finally:
+                        del session
+                        clear_u2net_session()
+                        gc.collect()
 
                     # The handcrafted features remain available for the dashboard and RF model.
                     feat_dict, feat_df = extract_features_from_segmented(
@@ -989,29 +1004,33 @@ elif selected_page == "🔍 Fruit Quality Analysis":
                         seg_data["mask"]
                     )
 
+                    rotten_attention_overlay = None
                     if model_choice == "ResNet-18":
                         model, preprocessing, class_names = load_resnet_model()
-                        pred_res = predict_resnet_quality(
-                            selected_image_pil,
-                            model,
-                            preprocessing,
-                            class_names,
-                        )
-                    else:
-                        model = load_trained_model()
-                        pred_res = predict_fruit_quality(model, feat_df)
-
-                    rotten_attention_overlay = None
-                    if model_choice == "ResNet-18" and pred_res["quality"] == "Rotten":
                         try:
-                            rotten_attention_overlay = create_rotten_attention_overlay(
+                            pred_res = predict_resnet_quality(
                                 selected_image_pil,
                                 model,
                                 preprocessing,
-                                pred_res["class_index"],
+                                class_names,
                             )
-                        except (RuntimeError, ValueError, IndexError) as err:
-                            st.warning(f"Could not draw the ResNet attention outline: {err}")
+                            if pred_res["quality"] == "Rotten":
+                                try:
+                                    rotten_attention_overlay = create_rotten_attention_overlay(
+                                        selected_image_pil,
+                                        model,
+                                        preprocessing,
+                                        pred_res["class_index"],
+                                    )
+                                except (RuntimeError, ValueError, IndexError) as err:
+                                    st.warning(f"Could not draw the ResNet attention outline: {err}")
+                        finally:
+                            load_resnet_model.clear()
+                            del model, preprocessing, class_names
+                            gc.collect()
+                    else:
+                        model = load_trained_model()
+                        pred_res = predict_fruit_quality(model, feat_df)
 
                     elapsed = round(time.time() - start_time, 2)
 

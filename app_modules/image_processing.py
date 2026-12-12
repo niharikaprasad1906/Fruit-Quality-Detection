@@ -33,6 +33,10 @@ if HAS_STREAMLIT:
     def get_u2net_session():
         """Returns cached U2-Net segmentation session."""
         return _init_session()
+
+    def clear_u2net_session():
+        """Releases the cached U2-Net session to reduce idle memory use."""
+        get_u2net_session.clear()
 else:
     _GLOBAL_SESSION = None
 
@@ -42,6 +46,11 @@ else:
         if _GLOBAL_SESSION is None:
             _GLOBAL_SESSION = _init_session()
         return _GLOBAL_SESSION
+
+    def clear_u2net_session():
+        """Releases the singleton U2-Net session to reduce idle memory use."""
+        global _GLOBAL_SESSION
+        _GLOBAL_SESSION = None
 
 
 def load_image_to_pil(image_input: Union[str, bytes, io.BytesIO, Image.Image]) -> Image.Image:

@@ -1,9 +1,14 @@
 import io
 import unittest
+from unittest.mock import patch
 
 from PIL import Image
 
-from app_modules.image_processing import load_image_to_pil
+from app_modules.image_processing import (
+    clear_u2net_session,
+    get_u2net_session,
+    load_image_to_pil,
+)
 
 
 class LoadImageToPilTests(unittest.TestCase):
@@ -24,6 +29,22 @@ class LoadImageToPilTests(unittest.TestCase):
 
         self.assertEqual(result.size, (320, 240))
         self.assertEqual(source.size, (320, 240))
+
+    def test_clearing_session_releases_cached_resource(self):
+        clear_u2net_session()
+        first_session = object()
+        second_session = object()
+
+        with patch(
+            "app_modules.image_processing._init_session",
+            side_effect=[first_session, second_session],
+        ) as initialize:
+            self.assertIs(get_u2net_session(), first_session)
+            clear_u2net_session()
+            self.assertIs(get_u2net_session(), second_session)
+
+        self.assertEqual(initialize.call_count, 2)
+        clear_u2net_session()
 
 
 if __name__ == "__main__":

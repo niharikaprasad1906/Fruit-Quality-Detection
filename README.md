@@ -122,7 +122,7 @@ py -m pip install -r requirements-resnet.txt
 py models/train_resnet.py
 ```
 
-The script uses ImageNet pretrained weights, a reproducible stratified train/validation/test split, selects the best epoch using validation loss, and reports final metrics on the held-out 640-image test split. In the current run, ResNet-18 scored **92.03% test accuracy** and **91.95% macro F1**. The first run downloads pretrained weights. Training runs on CUDA when available and otherwise on CPU. It writes `models/best_resnet18_model.pth` and `models/resnet18_classification_report.csv`. Once the checkpoint exists, the analysis page offers ResNet-18 and Random Forest, with ResNet-18 selected by default. Keep the report separate from the existing Random Forest benchmark: their input pipelines differ, so compare metrics as experimental results rather than assuming equivalent preprocessing.
+The script uses ImageNet pretrained weights, a reproducible stratified train/validation/test split, selects the best epoch using validation loss, and reports final metrics on the held-out 640-image test split. In the current run, ResNet-18 scored **92.03% test accuracy** and **91.95% macro F1**. The first run downloads pretrained weights. Training runs on CUDA when available and otherwise on CPU. It writes `models/best_resnet18_model.pth` and `models/resnet18_classification_report.csv`. When its optional dependencies and checkpoint are available, the analysis page offers both models and defaults to the lower-memory Random Forest. Keep the report separate from the existing Random Forest benchmark: their input pipelines differ, so compare metrics as experimental results rather than assuming equivalent preprocessing.
 
 When ResNet-18 predicts **Rotten**, the analysis page also shows a dotted Grad-CAM attention outline. This is an approximate visual explanation of image regions that influenced the prediction, not a pixel-accurate rot detector; the training data contains image-level labels, not marked rot regions. Random Forest does not provide image-region localization.
 
@@ -210,9 +210,9 @@ The application will launch automatically in your default browser at:
 ## ☁️ Deploying from GitHub with Render
 
 1. Push the application files to GitHub, including `app.py`, `app_modules/`,
-   `models/best_fruit_quality_model.pkl`, `models/best_resnet18_model.pth`,
-   `requirements.txt`, `.streamlit/config.toml`, and `render.yaml`. The hero
-   image under `assets/` is optional.
+   `models/best_fruit_quality_model.pkl`, `requirements.txt`,
+   `.streamlit/config.toml`, and `render.yaml`. The ResNet checkpoint and hero
+   image under `assets/` are optional.
 2. In [Render](https://render.com), create a new **Web Service** and connect
    the GitHub repository.
 3. Render detects `render.yaml` and deploys the app using Python 3.12.3.
@@ -230,11 +230,13 @@ prediction history must survive restarts.
 
 The `Original Image/` dataset is excluded by `.gitignore` to avoid uploading
 thousands of sample photos. The app supports uploaded images without it.
-The root `requirements.txt` includes the ResNet-18 inference dependencies.
-Keep the trained `models/best_resnet18_model.pth` checkpoint in the repository
-to enable the ResNet option after deployment. The optional
-`requirements-resnet.txt` is for installing the training dependencies locally.
-ResNet increases the deployment's dependency and memory requirements.
+The root `requirements.txt` intentionally excludes PyTorch to reduce deployment
+size and memory use. ResNet-18 is optional: install `requirements-resnet.txt`
+and keep the trained `models/best_resnet18_model.pth` checkpoint to enable it.
+ResNet inference uses substantially more memory and is not recommended on
+Render's free instance. The app downsizes input images and releases the U²-Net
+session after segmentation to keep peak memory lower; this may add a few seconds
+to each analysis while the segmentation session is initialized.
 
 ---
 

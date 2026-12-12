@@ -9,7 +9,6 @@ from typing import Dict, Any, Union
 import io
 import numpy as np
 from PIL import Image
-from rembg import remove, new_session
 
 try:
     import streamlit as st
@@ -19,10 +18,13 @@ except ImportError:
 
 # Expected image dimensions from training pipeline
 IMAGE_SIZE = (224, 224)
+MAX_IMAGE_SIZE = (1200, 1200)
 
 
 def _init_session():
     """Initializes U2-Net session."""
+    from rembg import new_session
+
     return new_session("u2net")
 
 
@@ -44,24 +46,26 @@ else:
 
 def load_image_to_pil(image_input: Union[str, bytes, io.BytesIO, Image.Image]) -> Image.Image:
     """
-    Safely converts various image input formats into an RGB PIL Image.
+    Safely converts image inputs into RGB and caps their dimensions for inference.
     """
+    def prepare_image(image: Image.Image) -> Image.Image:
+        image.thumbnail(MAX_IMAGE_SIZE, Image.Resampling.LANCZOS)
+        return image.convert("RGB")
+
     if isinstance(image_input, Image.Image):
-        return image_input.convert("RGB")
+        return prepare_image(image_input.copy())
     elif isinstance(image_input, (str, bytes, io.BytesIO)):
         try:
-            img = Image.open(image_input)
-            img.load()  # Verify image can be decoded
-            return img.convert("RGB")
+            with Image.open(image_input) as img:
+                return prepare_image(img)
         except Exception as e:
             raise ValueError(f"Failed to open or decode image: {e}")
     elif hasattr(image_input, "read"):
         try:
             # File-like object (e.g., Streamlit UploadedFile)
             image_input.seek(0)
-            img = Image.open(image_input)
-            img.load()
-            return img.convert("RGB")
+            with Image.open(image_input) as img:
+                return prepare_image(img)
         except Exception as e:
             raise ValueError(f"Failed to read image from file stream: {e}")
     else:
@@ -93,6 +97,8 @@ def segment_fruit_image(
     active_session = session if session is not None else get_u2net_session()
 
     # Apply U2-Net segmentation
+    from rembg import remove
+
     segmented_rgba = remove(original_pil, session=active_session).convert("RGBA")
 
     # Resize to exact training resolution (224, 224) using LANCZOS filter

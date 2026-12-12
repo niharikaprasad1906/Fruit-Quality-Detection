@@ -923,11 +923,6 @@ elif selected_page == "🔍 Fruit Quality Analysis":
                 horizontal=True,
                 help="Random Forest is the lower-memory option. ResNet-18 analyzes image pixels and needs more memory.",
             )
-            if model_choice == "ResNet-18":
-                st.warning(
-                    "ResNet-18 uses more memory than Random Forest and may exceed "
-                    "the memory limit on Render's free instance."
-                )
         else:
             model_choice = "Random Forest"
             if RESNET_MODEL_PATH.is_file():
